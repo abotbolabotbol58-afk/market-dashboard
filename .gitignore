@@ -1,0 +1,16 @@
+node_modules
+.next
+out
+.env
+.env.local
+*.db
+*.db-journal
+next-env.d.ts
+*.tsbuildinfo
+
+.vercel
+.env*
+
+# local tooling
+.claude
+!.env.example

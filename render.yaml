@@ -1,0 +1,38 @@
+# Render Blueprint: one free Node web service in Frankfurt (next to the Neon database).
+# Values marked "sync: false" are secrets: Render asks for them once when the Blueprint is created.
+services:
+  - type: web
+    name: market-dashboard
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start:render
+    healthCheckPath: /api/version
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Keeps the build inside the free instance's 512 MB of memory.
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=460
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: ALLOW_REGISTRATION
+        value: "true"
+      - key: X_REFRESH_MINUTES
+        value: "15"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: APP_SECRET
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+      - key: FINNHUB_API_KEY
+        sync: false

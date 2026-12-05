@@ -1,0 +1,243 @@
+// Postgres (Neon). DATABASE_URL = pooled connection, DATABASE_URL_UNPOOLED = direct (for db push)
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  email              String   @unique
+  name               String?
+  passwordHash       String
+  role               String   @default("user") // user | admin
+  theme              String   @default("dark") // dark | light | system
+  defaultWatchlistId String?
+  defaultTimeframe   String   @default("1D")
+  notifyInApp        Boolean  @default(true)
+  notifyPush         Boolean  @default(false)
+  alertCooldownMin   Int      @default(60)
+  // Scheduled stock summary push (Israel time, US trading days)
+  digestEnabled      Boolean  @default(true)
+  digestTimes        String   @default("16:15,20:30,22:50")
+  // sha256 of the personal link token used by the Siri / CarPlay voice summary
+  voiceTokenHash     String?
+  createdAt          DateTime @default(now())
+
+  sessions          Session[]
+  watchlists        Watchlist[]
+  alerts            Alert[]
+  alertEvents       AlertEvent[]
+  pushSubscriptions PushSubscription[]
+
+  @@index([voiceTokenHash])
+}
+
+model Session {
+  id        String   @id // sha256 of the cookie token
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Watchlist {
+  id        String          @id @default(cuid())
+  userId    String
+  name      String
+  position  Int             @default(0)
+  createdAt DateTime        @default(now())
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     WatchlistItem[]
+
+  @@index([userId])
+}
+
+model WatchlistItem {
+  id          String    @id @default(cuid())
+  watchlistId String
+  symbol      String
+  position    Int       @default(0)
+  addedAt     DateTime  @default(now())
+  watchlist   Watchlist @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+
+  @@unique([watchlistId, symbol])
+}
+
+model MarketSnapshot {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  regime    String
+  score     Int
+  strength  Int
+  breadth   Float
+  vix       Float?
+  data      String // JSON
+
+  @@index([createdAt])
+}
+
+model Prediction {
+  id                String             @id @default(cuid())
+  symbol            String
+  createdAt         DateTime           @default(now())
+  tradingDay        String // YYYY-MM-DD (exchange time) the prediction was made on
+  horizonDays       Int                @default(1)
+  probUp            Float
+  probDown          Float
+  confidence        Float
+  signal            String // bullish | bearish | neutral
+  regime            String
+  technicalScore    Float
+  sentimentScore    Float
+  priceAtPrediction Float
+  factors           String // JSON
+  outcome           PredictionOutcome?
+
+  @@unique([symbol, tradingDay, horizonDays])
+  @@index([createdAt])
+}
+
+model PredictionOutcome {
+  id            String     @id @default(cuid())
+  predictionId  String     @unique
+  resolvedAt    DateTime   @default(now())
+  targetDay     String
+  priceAtTarget Float
+  changePct     Float
+  direction     String // up | down
+  correct       Boolean
+  prediction    Prediction @relation(fields: [predictionId], references: [id], onDelete: Cascade)
+}
+
+model XAccount {
+  id          String   @id @default(cuid())
+  username    String   @unique
+  xUserId     String?
+  displayName String?
+  enabled     Boolean  @default(true)
+  // Free mirrors of the same person's posts (no X API cost)
+  blueskyHandle   String?
+  telegramChannel String?
+  createdAt   DateTime @default(now())
+  posts       XPost[]
+}
+
+model XPost {
+  id                  String   @id // tweet id, or "bsky:<rkey>" / "tg:<channel>:<n>"
+  accountId           String
+  username            String
+  source              String   @default("x") // x | bluesky | telegram
+  text                String
+  createdAt           DateTime
+  fetchedAt           DateTime @default(now())
+  tickers             String   @default("") // ",AAPL,TSLA,"
+  sentiment           Float    @default(0)
+  sentimentLabel      String   @default("neutral")
+  sentimentConfidence Float    @default(0)
+  importance          String   @default("low")
+  url                 String
+  likes               Int      @default(0)
+  reposts             Int      @default(0)
+  account             XAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([username])
+}
+
+model NewsArticle {
+  id                  String   @id @default(cuid())
+  url                 String   @unique
+  headlineHash        String   @unique
+  headline            String
+  summary             String   @default("")
+  source              String
+  provider            String
+  publishedAt         DateTime
+  fetchedAt           DateTime @default(now())
+  tickers             String   @default("")
+  sentiment           Float    @default(0)
+  sentimentLabel      String   @default("neutral")
+  sentimentConfidence Float    @default(0)
+  importance          String   @default("low")
+
+  @@index([publishedAt])
+}
+
+model Alert {
+  id              String       @id @default(cuid())
+  userId          String
+  symbol          String
+  type            String
+  threshold       Float
+  enabled         Boolean      @default(true)
+  note            String?
+  lastTriggeredAt DateTime?
+  createdAt       DateTime     @default(now())
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events          AlertEvent[]
+
+  @@index([userId])
+}
+
+model AlertEvent {
+  id          String   @id @default(cuid())
+  alertId     String
+  userId      String
+  symbol      String
+  message     String
+  value       Float
+  triggeredAt DateTime @default(now())
+  read        Boolean  @default(false)
+  alert       Alert    @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, triggeredAt])
+}
+
+model YouTubeSource {
+  id            String    @id @default(cuid())
+  videoId       String    @unique
+  url           String
+  title         String    @default("")
+  channel       String    @default("")
+  channelUrl    String    @default("")
+  channelId     String?
+  thumbnail     String    @default("")
+  publishedAt   DateTime?
+  liveStatus    String    @default("unknown") // live | upcoming | none | unknown
+  latestVideos  String    @default("[]") // JSON
+  lastCheckedAt DateTime?
+  createdAt     DateTime  @default(now())
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// App-wide settings editable by the owner (e.g. registrationOpen)
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model JobState {
+  key        String   @id
+  lastRunAt  DateTime
+  lastStatus String
+  lastError  String?
+  info       String?
+}
